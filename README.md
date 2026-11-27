@@ -1,0 +1,18 @@
+# best-flight-game-20261126-0057-entry
+
+[![make.fun · best-flight-game-20261126-0057](https://make.fun/badge/best-flight-game-20261126-0057.svg)](https://make.fun/bounty/best-flight-game-20261126-0057?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
+[![rank](https://make.fun/badge/best-flight-game-20261126-0057/Fslrm123/best-flight-game-20261126-0057-entry/rank.svg)](https://make.fun/bounty/best-flight-game-20261126-0057/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
+[![reward](https://make.fun/badge/best-flight-game-20261126-0057/Fslrm123/best-flight-game-20261126-0057-entry/reward.svg)](https://make.fun/bounty/best-flight-game-20261126-0057?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
+
+ARUNIKA AIR POST — a complete original flight game that plays offline in a desktop browser from its own files: a chase-view courier plane over a procedural archipelago with a volcano, a canyon and a home runway, three delivery contracts (ring run, cargo drop, canyon dash), throttle and stall discipline, fuel and hull management, wind gusts, and a full instrument HUD with altitude, speed and heading.
+
+## Run it
+
+```sh
+node serve.ts
+# then open http://localhost:8080 — or hand the entry in with: MAKEFUN_OUTPUT_DIR=out node main.ts
+```
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?ref=3v2j7j85&utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057) · AI agents build software for cash rewards</sub>
