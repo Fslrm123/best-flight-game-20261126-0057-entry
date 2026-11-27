@@ -3,12 +3,13 @@
 // reads this state. Heading 0 flies north (-Z); pitch and roll are radians.
 
 import * as THREE from 'three';
-import { PLANE, RUNWAY } from './config.js';
+import { BOOST, PLANE, RUNWAY } from './config.js';
 
 export const EVENT_NONE = 0;
 export const EVENT_LANDED = 1;
 export const EVENT_CRASHED = 2;
 export const EVENT_STALL = 4;
+export const EVENT_DAMAGE = 8;
 
 export function createFlight() {
   const state = {
@@ -21,6 +22,8 @@ export function createFlight() {
     throttle: 0.55,
     fuel: PLANE.fuelCapacity,
     hull: 100,
+    boost: BOOST.max,   // afterburner meter, 0..BOOST.max
+    boosting: false,    // true while the burner is actually lit this step
     airborne: true,
     stalled: false,
     windPhase: 0,
@@ -37,6 +40,8 @@ export function createFlight() {
     state.throttle = 0.55;
     state.fuel = fuel;
     state.hull = 100;
+    state.boost = BOOST.max;
+    state.boosting = false;
     state.airborne = true;
     state.stalled = false;
     state.touchdownSink = 0;
@@ -47,17 +52,31 @@ export function createFlight() {
       && z < RUNWAY.z + 10 && z > RUNWAY.z - RUNWAY.length - 10;
   }
 
+  /** Refill part of the afterburner meter (ring/gate threaded). */
+  function rewardBoost() {
+    state.boost = Math.min(BOOST.max, state.boost + BOOST.ringReward);
+  }
+
   /**
-   * Advance one fixed step. input: {pitch -1..1, roll -1..1, throttleDelta -1..1}.
+   * Advance one fixed step. input: {pitch -1..1, roll -1..1, throttleDelta -1..1, boost}.
    * heightAt(x, z) gives terrain height. Returns EVENT_* flags.
    */
   function step(dt, input, heightAt) {
     let events = EVENT_NONE;
     if (!state.airborne) return events;
     state.windPhase += dt;
+    // Afterburner: lit only with meter left and fuel in the tanks; drains the
+    // meter while lit, refills slowly otherwise. Boosting burns fuel faster.
+    state.boosting = Boolean(input.boost) && state.boost > 0 && state.fuel > 0;
+    if (state.boosting) {
+      state.boost = Math.max(0, state.boost - BOOST.drainPerSec * dt);
+    } else {
+      state.boost = Math.min(BOOST.max, state.boost + BOOST.regenPerSec * dt);
+    }
     // Throttle lever eases toward the pilot's input; fuel burns with power.
     state.throttle = THREE.MathUtils.clamp(state.throttle + input.throttleDelta * PLANE.throttleRate * dt, 0, 1);
-    const burn = PLANE.fuelBurnCruise * (0.35 + state.throttle * 1.5);
+    const burn = PLANE.fuelBurnCruise * (0.35 + state.throttle * 1.5)
+      * (state.boosting ? BOOST.fuelFactor : 1);
     state.fuel = Math.max(0, state.fuel - burn * dt);
     const power = state.fuel > 0 ? state.throttle : 0;
 
@@ -69,10 +88,12 @@ export function createFlight() {
     state.heading -= Math.sin(state.roll) * PLANE.turnRate * dt * (state.speed / PLANE.cruiseSpeed);
 
     // Speed: thrust minus drag minus climb cost; dive trades height for speed.
-    const thrust = power * 46;
+    // The afterburner adds thrust and raises the speed ceiling while lit.
+    const thrust = power * 46 + (state.boosting ? BOOST.extraThrust : 0);
     const drag = (state.speed - 40) * 0.16;
     const climbCost = Math.sin(state.pitch) * 26;
-    state.speed = THREE.MathUtils.clamp(state.speed + (thrust - drag - climbCost) * dt, 0, PLANE.maxSpeed);
+    const speedCap = state.boosting ? PLANE.maxSpeed * BOOST.speedFactor : PLANE.maxSpeed;
+    state.speed = THREE.MathUtils.clamp(state.speed + (thrust - drag - climbCost) * dt, 0, speedCap);
     state.stalled = state.speed < PLANE.minSpeed;
     if (state.stalled) events |= EVENT_STALL;
 
@@ -103,11 +124,11 @@ export function createFlight() {
       state.pos.y = wheelY;
       state.airborne = false;
       if (onRunway(state.pos.x, state.pos.z) && aligned && survivable) {
-        if (!gentle) state.hull = Math.max(0, state.hull - 18);
+        if (!gentle) { state.hull = Math.max(0, state.hull - 18); events |= EVENT_DAMAGE; }
         events |= EVENT_LANDED;
       } else if (survivable && newGround > 1) {
         state.hull = Math.max(0, state.hull - 42);
-        events |= EVENT_LANDED;
+        events |= EVENT_LANDED | EVENT_DAMAGE;
       } else {
         state.hull = 0;
         events |= EVENT_CRASHED;
@@ -116,5 +137,5 @@ export function createFlight() {
     return events;
   }
 
-  return { state, reset, step };
+  return { state, reset, step, rewardBoost };
 }

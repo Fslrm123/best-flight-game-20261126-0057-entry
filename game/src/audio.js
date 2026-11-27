@@ -44,11 +44,11 @@ export function createAudio() {
 
   return {
     unlock() { ensure(); if (ctx && ctx.state === 'suspended') ctx.resume(); },
-    setEngine(throttle, airborne) {
+    setEngine(throttle, airborne, boosting) {
       if (!ctx || !engineGain) return;
-      const target = muted || !airborne ? 0 : 0.03 + throttle * 0.05;
+      const target = muted || !airborne ? 0 : 0.03 + throttle * 0.05 + (boosting ? 0.03 : 0);
       engineGain.gain.setTargetAtTime(target, ctx.currentTime, 0.15);
-      engineOsc.frequency.setTargetAtTime(48 + throttle * 70, ctx.currentTime, 0.2);
+      engineOsc.frequency.setTargetAtTime(48 + throttle * 70 + (boosting ? 42 : 0), ctx.currentTime, 0.2);
     },
     chime() { tone(880, 0.25, 'sine', 0.14); tone(1318, 0.3, 'sine', 0.1, 0.07); },
     drop() { tone(320, 0.4, 'triangle', 0.14); tone(180, 0.5, 'triangle', 0.1, 0.1); },

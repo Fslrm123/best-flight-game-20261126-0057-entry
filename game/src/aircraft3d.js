@@ -168,6 +168,49 @@ export function buildAircraft() {
   puffs.frustumCulled = false;
   group.add(puffs);
 
+  // Afterburner plume: twin additive cones at the exhaust stacks, scaled in
+  // tick() while boosting. Cheap glow — no lights, no per-frame allocation.
+  const plumeMat = new THREE.MeshBasicMaterial({
+    color: 0xffb347, transparent: true, opacity: 0.85,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const plumeGeo = new THREE.ConeGeometry(0.46, 3.4, 10, 1, true);
+  const plumes = [];
+  for (const side of [-1, 1]) {
+    const plume = new THREE.Mesh(plumeGeo, plumeMat);
+    plume.rotation.x = -Math.PI / 2; // apex forward (-Z), wide end trailing behind
+    plume.position.set(side * 0.42, 0.1, 5.9);
+    plume.visible = false;
+    group.add(plume);
+    plumes.push(plume);
+  }
+
+  // Wingtip contrails: short recycled point trails, only fed while boosting.
+  // A soft radial sprite keeps the points round instead of square.
+  const spriteCanvas = document.createElement('canvas');
+  spriteCanvas.width = 64;
+  spriteCanvas.height = 64;
+  const sctx = spriteCanvas.getContext('2d');
+  const grad = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, 64, 64);
+  const spriteTex = new THREE.CanvasTexture(spriteCanvas);
+  const trailCount = 36;
+  const trailPos = new Float32Array(trailCount * 2 * 3);
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+  const trails = new THREE.Points(trailGeo, new THREE.PointsMaterial({
+    color: 0xeaf6ff, size: 2.6, map: spriteTex, transparent: true, opacity: 0.6,
+    depthWrite: false, sizeAttenuation: true,
+  }));
+  trails.frustumCulled = false;
+  trails.visible = false;
+  group.add(trails);
+  const trailLife = new Float32Array(trailCount * 2);
+  let trailCursor = 0;
+
   const cockpit = buildCockpit();
   group.add(cockpit);
 
@@ -175,9 +218,37 @@ export function buildAircraft() {
   let blink = 0;
   const puffLife = new Float32Array(puffCount);
 
-  function tick(dt, throttle) {
-    propAngle += dt * (6 + throttle * 55);
+  function tick(dt, throttle, boosting) {
+    propAngle += dt * (6 + throttle * 55 + (boosting ? 30 : 0));
     prop.rotation.z = propAngle;
+    // Plume flicker: length + opacity jitter while the burner is lit.
+    const flicker = 0.85 + Math.random() * 0.3;
+    for (const plume of plumes) {
+      plume.visible = Boolean(boosting);
+      if (boosting) plume.scale.set(1, flicker, 1);
+    }
+    plumeMat.opacity = boosting ? 0.7 + Math.random() * 0.25 : 0;
+    // Contrails stream backward (+Z in local space) and fade by sinking out.
+    trails.visible = Boolean(boosting);
+    if (boosting) {
+      for (const side of [-1, 1]) {
+        const i = trailCursor;
+        trailCursor = (trailCursor + 1) % trailCount;
+        const idx = (side < 0 ? i : trailCount + i) * 3;
+        trailPos[idx] = side * 5.6;
+        trailPos[idx + 1] = 1.0;
+        trailPos[idx + 2] = -0.4;
+        trailLife[side < 0 ? i : trailCount + i] = 0.9;
+      }
+    }
+    for (let i = 0; i < trailCount * 2; i++) {
+      if (trailLife[i] <= 0) continue;
+      trailLife[i] -= dt;
+      trailPos[i * 3 + 2] += dt * 16;
+      trailPos[i * 3 + 1] += dt * 0.8;
+      if (trailLife[i] <= 0) trailPos[i * 3 + 1] = -5000;
+    }
+    trailGeo.attributes.position.needsUpdate = true;
     blink += dt;
     const on = (blink % 1.1) < 0.12;
     lightL.material.emissiveIntensity = on ? 4 : 0.4;

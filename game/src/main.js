@@ -9,7 +9,8 @@ import { createRandom } from './random.js';
 import { createScene } from './scene3d.js';
 import { buildTerrain } from './terrain3d.js';
 import { buildAircraft, updateChaseCamera, updateCockpitCamera } from './aircraft3d.js';
-import { createFlight, EVENT_CRASHED, EVENT_LANDED, EVENT_STALL } from './flight.js';
+import { createFlight, EVENT_CRASHED, EVENT_DAMAGE, EVENT_LANDED, EVENT_STALL } from './flight.js';
+import { createFx } from './fx.js';
 import { createWorld, EVENT_DROP, EVENT_FAIL, EVENT_GATE, EVENT_RING } from './world.js';
 import { createHud } from './hud.js';
 import { ACTION_CAMERA, ACTION_CONFIRM, ACTION_DROP, ACTION_MUTE, ACTION_PAUSE, ACTION_TITLE, createInput } from './input.js';
@@ -41,6 +42,17 @@ const world = createWorld(random, terrain.heightAt);
 view.scene.add(world.group);
 const hud = createHud();
 const audio = createAudio();
+const fx = createFx();
+view.scene.add(fx.points);
+
+// Screen shake + afterburner FOV state (render-side only; sim stays fixed-step).
+let shakeAmp = 0;
+let fovAmt = 0;
+let stallPulseAt = 0;
+
+function addShake(amount) {
+  shakeAmp = Math.min(1.6, shakeAmp + amount);
+}
 
 let screen = 'title';
 let cameraMode = 'chase';
@@ -131,7 +143,12 @@ function guidanceTarget() {
 function renderFrame(dt) {
   const f = flight.state;
   aircraft.setPose(f.pos, f.heading, f.pitch, f.roll);
-  aircraft.tick(dt, f.throttle);
+  aircraft.tick(dt, f.throttle, f.boosting);
+  fx.update(dt);
+  // FOV kick eases in/out with the burner so speed reads on screen.
+  const fovTarget = f.boosting && screen === 'play' ? 1 : 0;
+  fovAmt += (fovTarget - fovAmt) * Math.min(1, dt * 3.5);
+  view.setFovBoost(fovAmt);
   aircraft.cockpit.visible = cameraMode === 'cockpit';
   aircraft.group.visible = true;
   // In cockpit view hide the airframe (keep prop + panel) so the pilot sees out.
@@ -144,10 +161,19 @@ function renderFrame(dt) {
   } else {
     updateChaseCamera(view.camera, f.pos, f.heading, f.pitch, f.roll, dt, shot !== null);
   }
+  // Screen shake: small decaying jitter on top of the solved camera pose.
+  if (shakeAmp > 0.002) {
+    view.camera.position.x += (Math.random() - 0.5) * shakeAmp * 1.4;
+    view.camera.position.y += (Math.random() - 0.5) * shakeAmp * 1.1;
+    view.camera.rotation.z += (Math.random() - 0.5) * shakeAmp * 0.02;
+    shakeAmp *= Math.exp(-dt * 5.5);
+  } else {
+    shakeAmp = 0;
+  }
   view.update(f.pos);
   view.renderer.render(view.scene, view.camera);
   hud.update(f, world.state, guidanceTarget());
-  audio.setEngine(f.throttle, f.airborne && screen === 'play');
+  audio.setEngine(f.throttle, f.airborne && screen === 'play', f.boosting);
 }
 
 if (shot) {
@@ -205,13 +231,35 @@ if (shot) {
     if (actions & ACTION_TITLE) { setScreen('title'); return; }
     if (actions & ACTION_PAUSE) { setScreen('paused'); return; }
     const fevents = flight.step(STEP, axes, terrain.heightAt);
+    const objectiveBefore = world.nextObjective();
     const wevents = world.step(STEP, flight.state.pos, dropPressed);
-    if (wevents & (EVENT_RING | EVENT_GATE)) audio.chime();
-    if (wevents & EVENT_DROP) audio.drop();
-    if (fevents & EVENT_STALL) world.say('STALL — nose down, speed up!');
-    if (fevents & EVENT_CRASHED) { finishRun(false, 'Crashed — the mail did not make it.'); return; }
+    if (wevents & (EVENT_RING | EVENT_GATE)) {
+      audio.chime();
+      flight.rewardBoost();
+      if (objectiveBefore) fx.burst(objectiveBefore.pos, 0xffc93c, 26, 16, 0.8);
+    }
+    if (wevents & EVENT_DROP) {
+      audio.drop();
+      fx.burst(flight.state.pos, 0x2fd6c4, 22, 10, 0.9);
+    }
+    if (fevents & EVENT_DAMAGE) {
+      addShake(0.55);
+      fx.burst(flight.state.pos, 0xff5a4a, 30, 13, 0.7);
+    }
+    if (fevents & EVENT_STALL) {
+      world.say('STALL — nose down, speed up!');
+      const nowMs = performance.now();
+      if (nowMs - stallPulseAt > 450) { stallPulseAt = nowMs; addShake(0.14); }
+    }
+    if (fevents & EVENT_CRASHED) {
+      addShake(1.2);
+      fx.burst(flight.state.pos, 0xff5a4a, 44, 18, 1.1);
+      finishRun(false, 'Crashed — the mail did not make it.');
+      return;
+    }
     if (fevents & EVENT_LANDED) {
       const gentle = flight.state.touchdownSink <= 3.2;
+      if (!gentle) addShake(Math.min(0.9, 0.3 + flight.state.touchdownSink * 0.08));
       if (world.objectivesDone()) {
         world.completeWithLanding(flight.state.fuel, flight.state.hull, gentle);
         finishRun(true, '');

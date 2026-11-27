@@ -17,10 +17,12 @@ export function createHud() {
   const fuelBar = el('bar-fuel');
   const hullBar = el('bar-hull');
   const thrBar = el('bar-throttle');
+  const boostBar = el('bar-boost');
+  const boostTop = el('bar-boost-top');
   const horizon = el('horizon').getContext('2d');
   const minimap = el('minimap').getContext('2d');
   const tape = el('hud-tape');
-  const cache = { alt: -1, spd: -1, hdg: -1, score: '', mission: '', msg: '', fuel: -1, hull: -1, thr: -1, pitch: 99, roll: 99 };
+  const cache = { alt: -1, spd: -1, hdg: -1, score: '', mission: '', msg: '', fuel: -1, hull: -1, thr: -1, boost: -1, boosting: null, pitch: 99, roll: 99 };
   let frameCount = 0;
 
   function drawHorizon(pitch, roll) {
@@ -123,6 +125,18 @@ export function createHud() {
     if (hullV !== cache.hull) { cache.hull = hullV; hullBar.style.width = hullV + '%'; }
     const thrV = Math.round(flight.throttle * 100);
     if (thrV !== cache.thr) { cache.thr = thrV; thrBar.style.width = thrV + '%'; }
+    const boostV = Math.round(Math.max(0, flight.boost ?? 0));
+    if (boostV !== cache.boost) {
+      cache.boost = boostV;
+      boostBar.style.width = boostV + '%';
+      boostTop.style.width = boostV + '%';
+    }
+    const boostingNow = Boolean(flight.boosting);
+    if (boostingNow !== cache.boosting) {
+      cache.boosting = boostingNow;
+      boostTop.parentElement.classList.toggle('lit', boostingNow);
+      boostBar.parentElement.parentElement.classList.toggle('lit', boostingNow);
+    }
     // Horizon redraws only on a visible attitude change; minimap runs at 10 Hz.
     if (Math.abs(flight.pitch - cache.pitch) > 0.004 || Math.abs(flight.roll - cache.roll) > 0.004) {
       cache.pitch = flight.pitch;

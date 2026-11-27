@@ -8,24 +8,30 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #10151d; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .hud-top { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 34px; background: rgba(8,22,36,0.78); border: 1px solid rgba(255,217,138,0.35); border-radius: 10px; padding: 8px 26px; color: #eef4fa; z-index: 5; }
+  .hud-top { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 34px; background: rgba(8,20,32,0.58); border: 1px solid rgba(56,189,248,0.45); border-radius: 10px; padding: 8px 26px; color: #eef4fa; z-index: 5; backdrop-filter: blur(6px); box-shadow: 0 4px 18px rgba(0,0,0,0.35); }
   .hud-top .cell { text-align: center; }
   .hud-top .label { font-size: 12px; letter-spacing: 2px; color: #ffd98a; font-weight: 700; }
   .hud-top .value { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
-  #hud-tape { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); background: rgba(8,22,36,0.66); color: #cfe2f2; border-radius: 6px; padding: 3px 12px; font-size: 13px; font-variant-numeric: tabular-nums; z-index: 5; }
-  .hud-left { position: fixed; top: 14px; left: 14px; background: rgba(8,22,36,0.78); border: 1px solid rgba(255,217,138,0.3); border-radius: 10px; padding: 10px 14px; color: #eef4fa; max-width: 330px; z-index: 5; }
+  .boost-mini { width: 110px; height: 7px; background: rgba(255,255,255,0.16); border-radius: 4px; margin: 5px auto 0; overflow: hidden; }
+  .boost-mini .bar-fill { background: linear-gradient(90deg, #38bdf8, #818cf8); }
+  .boost-mini.lit .bar-fill { background: linear-gradient(90deg, #ffb347, #ff7847); }
+  #hud-tape { position: fixed; top: 104px; left: 50%; transform: translateX(-50%); background: rgba(8,20,32,0.55); border: 1px solid rgba(56,189,248,0.3); color: #cfe2f2; border-radius: 6px; padding: 3px 12px; font-size: 13px; font-variant-numeric: tabular-nums; z-index: 5; backdrop-filter: blur(6px); }
+  .hud-left { position: fixed; top: 14px; left: 14px; background: rgba(8,20,32,0.58); border: 1px solid rgba(56,189,248,0.4); border-radius: 10px; padding: 10px 14px; color: #eef4fa; max-width: 330px; z-index: 5; backdrop-filter: blur(6px); box-shadow: 0 4px 18px rgba(0,0,0,0.35); }
   #hud-mission { font-size: 14px; font-weight: 700; color: #ffd98a; }
   #hud-score { font-size: 14px; margin-top: 4px; font-variant-numeric: tabular-nums; }
   #horizon { position: fixed; left: 18px; bottom: 18px; width: 120px; height: 120px; z-index: 5; }
   #minimap { position: fixed; right: 18px; top: 110px; width: 150px; height: 150px; border-radius: 8px; border: 1px solid rgba(255,217,138,0.3); z-index: 5; }
   .bars { position: fixed; right: 18px; bottom: 18px; width: 210px; z-index: 5; }
-  .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; background: rgba(8,22,36,0.78); border-radius: 6px; padding: 4px 8px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; background: rgba(8,20,32,0.58); border: 1px solid rgba(56,189,248,0.3); border-radius: 6px; padding: 4px 8px; backdrop-filter: blur(6px); }
   .bar-row span { color: #cfe2f2; font-size: 11px; font-weight: 700; letter-spacing: 1px; width: 64px; }
   .bar-track { flex: 1; height: 10px; background: #2a3644; border-radius: 5px; overflow: hidden; }
   .bar-fill { height: 100%; width: 100%; }
   #bar-fuel { background: #f2c94c; }
   #bar-hull { background: #4ade80; }
   #bar-throttle { background: #e8eef4; }
+  #bar-boost { background: linear-gradient(90deg, #38bdf8, #818cf8); }
+  .bar-row.lit { border-color: rgba(255,179,71,0.85); }
+  .bar-row.lit #bar-boost { background: linear-gradient(90deg, #ffb347, #ff7847); }
   #hud-message { position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); background: rgba(8,22,36,0.8); color: #ffffff; font-size: 18px; font-weight: 600; border-radius: 8px; padding: 8px 18px; z-index: 5; }
   #hud-message:empty { display: none; }
   #panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); background: rgba(10,20,32,0.92); border: 1px solid rgba(255,217,138,0.45); border-radius: 14px; padding: 30px 44px; text-align: center; color: #eef4fa; z-index: 10; max-width: 640px; }
@@ -42,7 +48,7 @@
 <p id="status" role="status" aria-live="polite"></p>
 <div class="hud-top">
   <div class="cell"><div class="label">ALTITUDE</div><div class="value" id="hud-alt">0 m</div></div>
-  <div class="cell"><div class="label">SPEED</div><div class="value" id="hud-spd">0 km/h</div></div>
+  <div class="cell"><div class="label">SPEED</div><div class="value" id="hud-spd">0 km/h</div><div class="boost-mini"><div class="bar-fill" id="bar-boost-top"></div></div></div>
   <div class="cell"><div class="label">HEADING</div><div class="value" id="hud-hdg">000°</div></div>
 </div>
 <div id="hud-tape"></div>
@@ -56,6 +62,7 @@
   <div class="bar-row"><span>FUEL</span><div class="bar-track"><div class="bar-fill" id="bar-fuel"></div></div></div>
   <div class="bar-row"><span>HULL</span><div class="bar-track"><div class="bar-fill" id="bar-hull"></div></div></div>
   <div class="bar-row"><span>THROTTLE</span><div class="bar-track"><div class="bar-fill" id="bar-throttle"></div></div></div>
+  <div class="bar-row"><span>BOOST</span><div class="bar-track"><div class="bar-fill" id="bar-boost"></div></div></div>
 </div>
 <div id="hud-message"></div>
 <div id="panel">

@@ -2,6 +2,8 @@
 // one-shot presses (confirm, pause, drop, camera, mute) queue as bit flags and are
 // taken once by the loop. The mouse steers by offset from screen centre and the
 // wheel trims the throttle, so the game plays with keyboard, mouse, or both.
+// Space is dual-purpose: a quick tap (< 200 ms) drops cargo / confirms on release,
+// while holding it (or holding B) lights the afterburner via axes().boost.
 
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
@@ -17,9 +19,13 @@ const ROLL_RIGHT = new Set(['KeyD', 'ArrowRight']);
 const THR_UP = new Set(['ShiftLeft', 'ShiftRight', 'KeyR']);
 const THR_DOWN = new Set(['ControlLeft', 'ControlRight', 'KeyF']);
 
+const BOOST_HOLD_MS = 200;
+
 export function createInput() {
   const held = new Set();
   let actions = 0;
+  let spaceDownAt = 0;
+  let spaceHeld = false;
   let mouseX = 0;
   let mouseY = 0;
   let mouseActive = false;
@@ -33,16 +39,31 @@ export function createInput() {
       event.preventDefault();
       return;
     }
+    if (event.code === 'KeyB') { held.add(event.code); return; }
     if (event.repeat) return;
-    if (event.code === 'Space') { actions |= ACTION_DROP | ACTION_CONFIRM; event.preventDefault(); }
+    if (event.code === 'Space') {
+      // Do not fire yet: release decides tap (drop/confirm) vs hold (afterburner).
+      spaceHeld = true;
+      spaceDownAt = performance.now();
+      event.preventDefault();
+    }
     else if (event.code === 'Enter') actions |= ACTION_CONFIRM;
     else if (event.code === 'KeyP') actions |= ACTION_PAUSE;
     else if (event.code === 'KeyC') actions |= ACTION_CAMERA;
     else if (event.code === 'KeyM') actions |= ACTION_MUTE;
     else if (event.code === 'Escape') actions |= ACTION_TITLE;
   });
-  window.addEventListener('keyup', (event) => held.delete(event.code));
-  window.addEventListener('blur', () => held.clear());
+  window.addEventListener('keyup', (event) => {
+    held.delete(event.code);
+    if (event.code === 'Space' && spaceHeld) {
+      spaceHeld = false;
+      if (performance.now() - spaceDownAt < BOOST_HOLD_MS) {
+        actions |= ACTION_DROP | ACTION_CONFIRM;
+      }
+      event.preventDefault();
+    }
+  });
+  window.addEventListener('blur', () => { held.clear(); spaceHeld = false; });
   window.addEventListener('mousemove', (event) => {
     mouseX = (event.clientX / window.innerWidth) * 2 - 1;
     mouseY = (event.clientY / window.innerHeight) * 2 - 1;
@@ -74,7 +95,9 @@ export function createInput() {
         throttleDelta += Math.sign(wheelThrottle);
         wheelThrottle = 0;
       }
-      return { pitch, roll, throttleDelta: Math.max(-1, Math.min(1, throttleDelta)) };
+      const boost = held.has('KeyB')
+        || (spaceHeld && performance.now() - spaceDownAt >= BOOST_HOLD_MS);
+      return { pitch, roll, throttleDelta: Math.max(-1, Math.min(1, throttleDelta)), boost };
     },
     takeActions() {
       const taken = actions;

@@ -43,6 +43,17 @@ export const PLANE = {
   hardTouchdown: 6.5,
 };
 
+export const BOOST = {
+  max: 100,            // afterburner meter capacity
+  drainPerSec: 18,     // meter spent per second while boosting
+  regenPerSec: 6,      // meter recovered per second while not boosting
+  ringReward: 25,      // meter refunded for each ring or gate threaded
+  speedFactor: 1.6,    // top-speed multiplier while the burner is lit
+  extraThrust: 62,     // km/h per second of added thrust while boosting
+  fuelFactor: 1.5,     // fuel burn multiplier while boosting
+  fovKick: 6,          // degrees of extra field of view at full boost
+};
+
 export const SCORE = {
   ring: 300,
   gate: 220,
@@ -87,6 +98,7 @@ export const MISSIONS = [
 export const CONTROLS_TEXT = [
   'W / S or ↑ / ↓ — pitch      A / D or ← / → — bank',
   'Shift / Ctrl or R / F — throttle      Mouse steers, wheel = throttle',
-  'Space — drop cargo / confirm      P — pause      M — mute',
+  'Hold Space or B — afterburner (boost meter; rings refill it)',
+  'Tap Space — drop cargo / confirm      P — pause      M — mute',
   'Enter — start / next contract      Esc — title',
 ];

@@ -138,6 +138,19 @@ export function createScene(canvas, random) {
     resize();
   }
 
+  // Afterburner FOV kick: amount 0..1 widens the lens by BOOST.fovKick degrees.
+  // Projection updates only when the rounded FOV actually moves.
+  const BASE_FOV = 62;
+  let appliedFov = BASE_FOV;
+  function setFovBoost(amount) {
+    const target = BASE_FOV + amount * 6;
+    if (Math.abs(target - appliedFov) > 0.05) {
+      appliedFov = target;
+      camera.fov = target;
+      camera.updateProjectionMatrix();
+    }
+  }
+
   const focus = new THREE.Vector3();
   function update(planePos) {
     focus.copy(planePos);
@@ -146,5 +159,5 @@ export function createScene(canvas, random) {
     sky.position.copy(focus);
   }
 
-  return { renderer, scene, camera, update, setQuality };
+  return { renderer, scene, camera, update, setQuality, setFovBoost };
 }
