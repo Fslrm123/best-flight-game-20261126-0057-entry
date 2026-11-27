@@ -20,7 +20,8 @@ export function createHud() {
   const horizon = el('horizon').getContext('2d');
   const minimap = el('minimap').getContext('2d');
   const tape = el('hud-tape');
-  const cache = { alt: -1, spd: -1, hdg: -1, score: '', mission: '', msg: '' };
+  const cache = { alt: -1, spd: -1, hdg: -1, score: '', mission: '', msg: '', fuel: -1, hull: -1, thr: -1, pitch: 99, roll: 99 };
+  let frameCount = 0;
 
   function drawHorizon(pitch, roll) {
     const w = 120;
@@ -115,11 +116,21 @@ export function createHud() {
     }
     const scoreText = 'SCORE ' + world.score + '   TIME ' + Math.max(0, Math.ceil(world.timeLeft)) + 's';
     if (scoreText !== cache.score) { cache.score = scoreText; scoreLine.textContent = scoreText; }
-    fuelBar.style.width = Math.max(0, flight.fuel) + '%';
-    hullBar.style.width = Math.max(0, flight.hull) + '%';
-    thrBar.style.width = Math.round(flight.throttle * 100) + '%';
-    drawHorizon(flight.pitch, flight.roll);
-    drawMinimap(flight.pos, flight.heading, target, world.objectives);
+    // Bars: touch the DOM only when the rounded value actually moves.
+    const fuelV = Math.round(Math.max(0, flight.fuel));
+    if (fuelV !== cache.fuel) { cache.fuel = fuelV; fuelBar.style.width = fuelV + '%'; }
+    const hullV = Math.round(Math.max(0, flight.hull));
+    if (hullV !== cache.hull) { cache.hull = hullV; hullBar.style.width = hullV + '%'; }
+    const thrV = Math.round(flight.throttle * 100);
+    if (thrV !== cache.thr) { cache.thr = thrV; thrBar.style.width = thrV + '%'; }
+    // Horizon redraws only on a visible attitude change; minimap runs at 10 Hz.
+    if (Math.abs(flight.pitch - cache.pitch) > 0.004 || Math.abs(flight.roll - cache.roll) > 0.004) {
+      cache.pitch = flight.pitch;
+      cache.roll = flight.roll;
+      drawHorizon(flight.pitch, flight.roll);
+    }
+    frameCount += 1;
+    if (frameCount % 6 === 1) drawMinimap(flight.pos, flight.heading, target, world.objectives);
     const msg = world.messageTime > 0 ? world.message : '';
     if (msg !== cache.msg) { cache.msg = msg; message.textContent = msg; }
   }

@@ -17,6 +17,7 @@ import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
 
 const MAX_FRAME = 0.25;
+const MAX_STEPS = 4; // cap catch-up steps per frame so a stall never spirals
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
@@ -173,6 +174,11 @@ if (shot) {
   setScreen('title');
   let accumulator = 0;
   let last = performance.now();
+  // Adaptive quality: track an EMA of frame time; if the machine cannot hold
+  // ~50 fps, step the renderer down (pixel ratio, then shadows) via scene3d.
+  let frameEmaMs = 16.7;
+  let qualityLevel = 0;
+  let qualityCooldown = 0;
 
   function handleActions() {
     const actions = input.takeActions();
@@ -222,18 +228,35 @@ if (shot) {
 
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    const rawDt = (now - last) / 1000;
     last = now;
+    // Auto-tuner (skip the first second while shaders compile).
+    if (rawDt > 0 && rawDt < 0.5) {
+      frameEmaMs += (rawDt * 1000 - frameEmaMs) * 0.05;
+      qualityCooldown -= rawDt;
+      if (qualityCooldown <= 0 && frameEmaMs > 20 && qualityLevel < 3) {
+        qualityLevel += 1;
+        view.setQuality(qualityLevel);
+        qualityCooldown = 2.5;
+        frameEmaMs = 16.7;
+      }
+    }
+    accumulator += Math.min(rawDt, MAX_FRAME);
     if (screen === 'play') {
-      while (accumulator >= STEP && screen === 'play') {
+      let steps = 0;
+      while (accumulator >= STEP && screen === 'play' && steps < MAX_STEPS) {
         stepOnce();
         accumulator -= STEP;
+        steps += 1;
       }
+      if (accumulator >= STEP) accumulator = 0; // drop the backlog, stay smooth
     } else {
       handleActions();
       accumulator = 0;
     }
-    renderFrame(STEP);
+    // Camera + particles use the real (clamped) frame delta so motion is equally
+    // smooth on 60 Hz and 120 Hz displays; simulation stays fixed-step.
+    renderFrame(Math.min(Math.max(rawDt, 0.001), 0.05));
   }
 
   document.addEventListener('visibilitychange', () => {

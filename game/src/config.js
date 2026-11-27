@@ -12,7 +12,7 @@ export const WORLD = {
   sunElevation: 0.32,
   fogNear: 900,
   fogFar: 5200,
-  cloudCount: 46,
+  cloudCount: 24,
   cloudFloor: 420,
   cloudCeil: 640,
 };

@@ -63,7 +63,10 @@ function buildSkyDome() {
 /** Create renderer, scene, camera and lights. update() keeps sun + shadows on the plane. */
 export function createScene(canvas, random) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // Smoothness: cap the pixel ratio (a retina/HiDPI panel at 2x quadruples fragment
+  // work for no visible gain at this art style) and keep the shadow map small.
+  let pixelRatioCap = 1.5;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -86,13 +89,13 @@ export function createScene(canvas, random) {
 
   const sun = new THREE.DirectionalLight(0xffdfae, 2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -420;
-  sun.shadow.camera.right = 420;
-  sun.shadow.camera.top = 420;
-  sun.shadow.camera.bottom = -420;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -260;
+  sun.shadow.camera.right = 260;
+  sun.shadow.camera.top = 260;
+  sun.shadow.camera.bottom = -260;
   sun.shadow.camera.near = 10;
-  sun.shadow.camera.far = 2600;
+  sun.shadow.camera.far = 1800;
   sun.shadow.bias = -0.0004;
   scene.add(sun);
   scene.add(sun.target);
@@ -102,9 +105,10 @@ export function createScene(canvas, random) {
 
   const cloudTex = makeCloudTexture();
   const clouds = new THREE.Group();
+  // One shared material for every cloud: fewer programs/state changes, same look.
+  const cloudMat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.78, depthWrite: false });
   for (let i = 0; i < WORLD.cloudCount; i++) {
-    const mat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: range(random, 0.55, 0.9), depthWrite: false });
-    const sprite = new THREE.Sprite(mat);
+    const sprite = new THREE.Sprite(cloudMat);
     const s = range(random, 260, 620);
     sprite.scale.set(s, s * 0.42, 1);
     sprite.position.set(range(random, -2600, 2600), range(random, WORLD.cloudFloor, WORLD.cloudCeil), range(random, -2600, 2600));
@@ -122,6 +126,18 @@ export function createScene(canvas, random) {
   resize();
   window.addEventListener('resize', resize);
 
+  // Adaptive quality, driven by main.js frame timings: 0 = full, 1/2 = lower
+  // pixel ratio, 3 = shadows off. Each step re-applies size so it takes effect.
+  let qualityLevel = 0;
+  function setQuality(level) {
+    if (level === qualityLevel) return;
+    qualityLevel = level;
+    pixelRatioCap = level === 0 ? 1.5 : level === 1 ? 1.25 : 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
+    sun.castShadow = level < 3;
+    resize();
+  }
+
   const focus = new THREE.Vector3();
   function update(planePos) {
     focus.copy(planePos);
@@ -130,5 +146,5 @@ export function createScene(canvas, random) {
     sky.position.copy(focus);
   }
 
-  return { renderer, scene, camera, update };
+  return { renderer, scene, camera, update, setQuality };
 }

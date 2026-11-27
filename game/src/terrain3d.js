@@ -65,12 +65,18 @@ export function terrainHeightAt(x, z) {
   return h;
 }
 
+const COL_SAND = new THREE.Color(0xd9c28a);
+const COL_GRASS = new THREE.Color(0x5d9b4a);
+const COL_FOREST = new THREE.Color(0x2f6b35);
+const COL_ROCK = new THREE.Color(0x8a7f72);
+const COL_SNOW = new THREE.Color(0xf4f6f8);
+
 function terrainColour(height, slope) {
-  const sand = new THREE.Color(0xd9c28a);
-  const grass = new THREE.Color(0x5d9b4a);
-  const forest = new THREE.Color(0x2f6b35);
-  const rock = new THREE.Color(0x8a7f72);
-  const snow = new THREE.Color(0xf4f6f8);
+  const sand = COL_SAND;
+  const grass = COL_GRASS;
+  const forest = COL_FOREST;
+  const rock = COL_ROCK;
+  const snow = COL_SNOW;
   const c = new THREE.Color();
   if (height < 2.5) c.copy(sand);
   else if (height < 55) c.copy(grass).lerp(forest, Math.min(1, height / 55));
@@ -81,7 +87,9 @@ function terrainColour(height, slope) {
 }
 
 function buildTerrainMesh() {
-  const segments = 150;
+  // 128x128 segments (16.6k verts) keeps the island silhouette and canyon readable
+  // while cutting vertex/shadow cost versus the old 150 grid.
+  const segments = 128;
   const geo = new THREE.PlaneGeometry(WORLD.size, WORLD.size, segments, segments);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -118,7 +126,8 @@ function buildSea() {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = WORLD.seaLevel;
-  mesh.receiveShadow = true;
+  // The sea never needs to receive the aircraft's shadow — skip that cost.
+  mesh.receiveShadow = false;
   return mesh;
 }
 

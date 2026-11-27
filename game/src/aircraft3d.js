@@ -226,14 +226,21 @@ export function updateChaseCamera(camera, planePos, heading, pitch, roll, dt, sn
   camera.rotateZ(roll * 0.22);
 }
 
-/** Cockpit camera: at the pilot's eyes, looking along the nose. */
+const eyeTmp = new THREE.Vector3();
+const fwdTmp = new THREE.Vector3();
+const lookTmp = new THREE.Vector3();
+const quatTmp = new THREE.Quaternion();
+const eulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+
+/** Cockpit camera: at the pilot's eyes, looking along the nose. No per-frame allocation. */
 export function updateCockpitCamera(camera, planePos, heading, pitch, roll) {
-  const eye = new THREE.Vector3(0, 1.12, -0.85);
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, heading, roll, 'YXZ'));
-  eye.applyQuaternion(q).add(planePos);
-  camera.position.copy(eye);
-  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-  camera.lookAt(eye.clone().add(fwd));
+  eulerTmp.set(pitch, heading, roll);
+  quatTmp.setFromEuler(eulerTmp);
+  eyeTmp.set(0, 1.12, -0.85).applyQuaternion(quatTmp).add(planePos);
+  camera.position.copy(eyeTmp);
+  fwdTmp.set(0, 0, -1).applyQuaternion(quatTmp);
+  lookTmp.copy(eyeTmp).add(fwdTmp);
+  camera.lookAt(lookTmp);
   camera.rotateX(-0.24);
   camera.rotateZ(roll * 0.35);
 }

@@ -202,8 +202,10 @@ export function createWorld(random, heightAt) {
     return MISSIONS[state.missionIndex];
   }
 
+  // Cached once: guidance asks for this every frame, so never allocate here.
+  const runwayTargetPos = new THREE.Vector3(RUNWAY.x, RUNWAY.thresholdY, RUNWAY.z - RUNWAY.length / 2);
   function runwayTarget() {
-    return new THREE.Vector3(RUNWAY.x, RUNWAY.thresholdY, RUNWAY.z - RUNWAY.length / 2);
+    return runwayTargetPos;
   }
 
   return {
