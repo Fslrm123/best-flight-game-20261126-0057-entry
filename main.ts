@@ -1,8 +1,9 @@
 // ARUNIKA AIR POST — a complete original flight game for the browser, handed in as static files.
 //
 // What this program does (Node 22, standard library only): the playable game lives in the game/
-// folder beside this file — one index.html plus plain ES modules under game/src/, drawn on a 2D
-// canvas with its own software 3D projection, no library and no network request of any kind.
+// folder beside this file — one index.html plus plain ES modules under game/src/, rendered in
+// real-time 3D with Three.js (vendored minified under game/vendor/, loaded by import map),
+// with no network request of any kind.
 // This entrypoint copies game/ and screenshots/ next to itself into the output directory
 // (/output in the grader, or MAKEFUN_OUTPUT_DIR when run by hand) and then writes dossier.json,
 // the source outline the judge reads, using the vendored make.fun library in vendor/.

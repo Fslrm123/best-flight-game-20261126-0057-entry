@@ -1,148 +1,243 @@
-// main.js — boot and the game loop for ARUNIKA AIR POST. Owns the screens (title, flying,
-// paused, mission end), the fixed-step simulation, seed handling, screenshot staging and
-// the best-score memory. Everything else is delegated: physics to flight.js, contracts to
-// world.js, pixels to render.js + hud.js, sound to audio.js, controls to input.js.
+// Boot and the one loop: fixed 1/60 s simulation steps, Three.js rendering, HUD
+// updates, and the five screens (title, play, paused, complete, over). ?seed=N fixes
+// the course; ?shot=cover|cockpit|landing|complete stages a screenshot scene and
+// sets window.__shotReady after two rendered frames.
 
-import { createFlight, stepFlight } from './flight.js';
-import { createWorld, stepWorld, tryDropCargo } from './world.js';
-import { buildClouds, buildTrees } from './terrain.js';
-import { drawScene } from './render.js';
-import { drawHud, drawCockpitPanel, drawTitlePanel, drawPausePanel, drawEndPanel } from './hud.js';
-import { createInput } from './input.js';
+import * as THREE from 'three';
+import { BEST_KEY, CONTROLS_TEXT, MISSIONS, STEP } from './config.js';
+import { createRandom } from './random.js';
+import { createScene } from './scene3d.js';
+import { buildTerrain } from './terrain3d.js';
+import { buildAircraft, updateChaseCamera, updateCockpitCamera } from './aircraft3d.js';
+import { createFlight, EVENT_CRASHED, EVENT_LANDED, EVENT_STALL } from './flight.js';
+import { createWorld, EVENT_DROP, EVENT_FAIL, EVENT_GATE, EVENT_RING } from './world.js';
+import { createHud } from './hud.js';
+import { ACTION_CAMERA, ACTION_CONFIRM, ACTION_DROP, ACTION_MUTE, ACTION_PAUSE, ACTION_TITLE, createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-const statusLine = document.getElementById('status');
-
+const MAX_FRAME = 0.25;
 const params = new URLSearchParams(window.location.search);
-const seed = Number(params.get('seed') || '7') >>> 0 || 7;
-const shotName = params.get('shot');
+const shot = params.get('shot');
+const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
-const view = { width: 0, height: 0, cx: 0, cy: 0, focal: 600 };
-function resize() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-  view.width = canvas.width;
-  view.height = canvas.height;
-  view.cx = canvas.width / 2;
-  view.cy = canvas.height / 2;
-  view.focal = canvas.height * 0.95;
-}
-window.addEventListener('resize', resize);
-resize();
+const canvas = document.getElementById('game');
+const status = document.getElementById('status');
+const panel = document.getElementById('panel');
+const panelTitle = document.getElementById('panel-title');
+const panelBody = document.getElementById('panel-body');
+const panelPrompt = document.getElementById('panel-prompt');
 
-const input = createInput(canvas);
+const random = createRandom(seed);
+const view = createScene(canvas, random);
+const terrain = buildTerrain();
+view.scene.add(terrain.group);
+const aircraft = buildAircraft();
+view.scene.add(aircraft.group);
+const flight = createFlight();
+const world = createWorld(random, terrain.heightAt);
+view.scene.add(world.group);
+const hud = createHud();
 const audio = createAudio();
-const scenery = { clouds: buildClouds(seed), trees: buildTrees(seed) };
 
-let best = Number(localStorage.getItem('arunika-best') || '0') || 0;
-let screen = 'title';            // title | flying | paused | ended
-let missionIndex = 0;
-let flight = createFlight(seed);
-let world = createWorld(seed, missionIndex);
-let shotHints = { cockpit: false, showEndPanel: false };
-let timeSec = 0;
+let screen = 'title';
+let cameraMode = 'chase';
+let best = 0;
+try { best = Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0; } catch { best = 0; }
+
+function saveBest(value) {
+  try { window.localStorage.setItem(BEST_KEY, String(value)); } catch { /* private window */ }
+}
+
+function announce(text) {
+  status.textContent = text;
+}
+
+function showPanel(title, bodyLines, prompt) {
+  panelTitle.textContent = title;
+  panelBody.textContent = bodyLines.join('\n');
+  panelPrompt.textContent = prompt;
+  panel.style.display = 'block';
+}
+
+function hidePanel() {
+  panel.style.display = 'none';
+}
+
+function setScreen(next) {
+  screen = next;
+  if (next === 'title') {
+    showPanel('ARUNIKA AIR POST', [
+      'Island mail flights over a golden-hour archipelago.',
+      ...CONTROLS_TEXT,
+      'Best score ' + best,
+    ], 'Press Enter or click to fly');
+    announce('ARUNIKA AIR POST. Press Enter to fly.');
+  } else if (next === 'paused') {
+    showPanel('Paused', ['The mail waits for no one — except now.'], 'Press P to resume');
+  } else if (next === 'complete') {
+    const m = world.mission();
+    showPanel('MISSION COMPLETE', [
+      m.name,
+      'Delivered and down safe. The valley mail flies again tomorrow.',
+      'SCORE ' + world.state.score,
+      'Fuel left ' + Math.round(flight.state.fuel) + '%  ·  Hull ' + Math.round(flight.state.hull) + '%',
+    ], 'Enter — next contract · Esc — title');
+  } else if (next === 'over') {
+    showPanel('CONTRACT LOST', [
+      world.state.failReason || 'The sortie ended early.',
+      'SCORE ' + world.state.score,
+      'Best ' + best,
+    ], 'Enter — fly again · Esc — title');
+  } else {
+    hidePanel();
+  }
+}
 
 function startMission(index) {
-  missionIndex = index;
-  flight = createFlight(seed);
-  world = createWorld(seed, missionIndex);
-  screen = 'flying';
-  audio.ensureStarted();
-  setStatus(world.mission.name + ' — ' + world.mission.brief);
+  const mission = MISSIONS[index];
+  flight.reset(mission.fuel);
+  world.startMission(index);
+  hud.setMission(mission.name + ' — ' + mission.brief);
+  setScreen('play');
+  announce(mission.name + '. ' + mission.brief);
 }
 
-function setStatus(text) {
-  if (statusLine) statusLine.textContent = text;
-}
-
-function endMission() {
-  screen = 'ended';
-  if (world.score > best) {
-    best = world.score;
-    localStorage.setItem('arunika-best', String(best));
+function finishRun(success, reason) {
+  if (world.state.score > best) {
+    best = world.state.score;
+    saveBest(best);
   }
-  if (world.state === 'complete') audio.fanfare();
-  else audio.crashNoise();
-  setStatus(world.state === 'complete' ? 'Mission complete — score ' + world.score : 'Mission failed — score ' + world.score);
+  if (success) {
+    audio.fanfare();
+    setScreen('complete');
+    announce('Mission complete. Score ' + world.state.score + '.');
+  } else {
+    world.fail(reason);
+    audio.thud();
+    setScreen('over');
+    announce('Contract lost. ' + reason);
+  }
 }
 
-// Screenshot mode: stage the scene, render a few frames so clouds and rings settle,
-// then tell the camera we are ready. No input, no clock surprises.
-if (shotName) {
-  if (statusLine) statusLine.style.display = 'none';
-  flight = createFlight(seed);
-  world = createWorld(seed, shotName === 'cockpit' ? 1 : 0);
-  shotHints = stageShot(shotName, flight, world);
-  screen = shotHints.showEndPanel ? 'ended' : 'flying';
-  let frames = 0;
-  const renderShot = () => {
-    timeSec += 1 / 30;
-    drawScene(ctx, view, flight, world, scenery, timeSec, { hideAircraft: shotHints.cockpit });
-    if (shotHints.cockpit) drawCockpitPanel(ctx, view, flight);
-    drawHud(ctx, view, flight, world);
-    if (shotHints.showEndPanel) drawEndPanel(ctx, view, world, flight, best);
-    frames++;
-    if (frames >= 6) {
-      window.__shotReady = true;
-      setStatus('Shot staged: ' + shotName);
-    } else {
-      requestAnimationFrame(renderShot);
-    }
+function guidanceTarget() {
+  const obj = world.nextObjective();
+  if (obj && !world.objectivesDone()) return obj.pos;
+  return world.runwayTarget();
+}
+
+function renderFrame(dt) {
+  const f = flight.state;
+  aircraft.setPose(f.pos, f.heading, f.pitch, f.roll);
+  aircraft.tick(dt, f.throttle);
+  aircraft.cockpit.visible = cameraMode === 'cockpit';
+  aircraft.group.visible = true;
+  // In cockpit view hide the airframe (keep prop + panel) so the pilot sees out.
+  for (const child of aircraft.group.children) {
+    if (child === aircraft.cockpit) continue;
+    child.visible = cameraMode !== 'cockpit' || child.name === 'prop';
+  }
+  if (cameraMode === 'cockpit') {
+    updateCockpitCamera(view.camera, f.pos, f.heading, f.pitch, f.roll);
+  } else {
+    updateChaseCamera(view.camera, f.pos, f.heading, f.pitch, f.roll, dt, shot !== null);
+  }
+  view.update(f.pos);
+  view.renderer.render(view.scene, view.camera);
+  hud.update(f, world.state, guidanceTarget());
+  audio.setEngine(f.throttle, f.airborne && screen === 'play');
+}
+
+if (shot) {
+  const api = {
+    flight,
+    world,
+    setScreen,
+    setCameraMode: (mode) => { cameraMode = mode; },
   };
-  requestAnimationFrame(renderShot);
+  stageShot(shot, api);
+  hud.setMission(world.mission().name + ' — ' + world.mission().brief);
+  let frames = 0;
+  function paint() {
+    renderFrame(STEP);
+    frames += 1;
+    if (frames < 3) requestAnimationFrame(paint);
+    else window.__shotReady = true;
+  }
+  requestAnimationFrame(paint);
 } else {
-  setStatus('ARUNIKA AIR POST — press Enter or click to fly.');
-  const STEP = 1 / 60;
-  let last = performance.now();
+  const input = createInput();
+  world.startMission(0);
+  hud.setMission(MISSIONS[0].name + ' — ' + MISSIONS[0].brief);
+  setScreen('title');
   let accumulator = 0;
+  let last = performance.now();
+
+  function handleActions() {
+    const actions = input.takeActions();
+    if (actions & ACTION_MUTE) audio.toggleMute();
+    if (actions & ACTION_CAMERA) cameraMode = cameraMode === 'chase' ? 'cockpit' : 'chase';
+    if (actions & ACTION_TITLE && screen !== 'title') { setScreen('title'); return; }
+    if (screen === 'title' && (actions & ACTION_CONFIRM)) { audio.unlock(); startMission(0); return; }
+    if (screen === 'play' && (actions & ACTION_PAUSE)) { setScreen('paused'); return; }
+    if (screen === 'paused' && (actions & (ACTION_PAUSE | ACTION_CONFIRM))) { setScreen('play'); return; }
+    if (screen === 'complete' && (actions & ACTION_CONFIRM)) {
+      const next = (world.state.missionIndex + 1) % MISSIONS.length;
+      startMission(next);
+      return;
+    }
+    if (screen === 'over' && (actions & ACTION_CONFIRM)) { startMission(world.state.missionIndex); }
+  }
+
+  function stepOnce() {
+    const axes = input.axes();
+    const actions = input.takeActions();
+    const dropPressed = (actions & ACTION_DROP) !== 0;
+    if (actions & ACTION_MUTE) audio.toggleMute();
+    if (actions & ACTION_CAMERA) cameraMode = cameraMode === 'chase' ? 'cockpit' : 'chase';
+    if (actions & ACTION_TITLE) { setScreen('title'); return; }
+    if (actions & ACTION_PAUSE) { setScreen('paused'); return; }
+    const fevents = flight.step(STEP, axes, terrain.heightAt);
+    const wevents = world.step(STEP, flight.state.pos, dropPressed);
+    if (wevents & (EVENT_RING | EVENT_GATE)) audio.chime();
+    if (wevents & EVENT_DROP) audio.drop();
+    if (fevents & EVENT_STALL) world.say('STALL — nose down, speed up!');
+    if (fevents & EVENT_CRASHED) { finishRun(false, 'Crashed — the mail did not make it.'); return; }
+    if (fevents & EVENT_LANDED) {
+      const gentle = flight.state.touchdownSink <= 3.2;
+      if (world.objectivesDone()) {
+        world.completeWithLanding(flight.state.fuel, flight.state.hull, gentle);
+        finishRun(true, '');
+      } else {
+        finishRun(false, 'Landed early — the contract was not finished.');
+      }
+      return;
+    }
+    if (wevents & EVENT_FAIL) finishRun(false, world.state.failReason);
+    if (flight.state.fuel <= 0 && flight.state.pos.y > terrain.heightAt(flight.state.pos.x, flight.state.pos.z) + 400) {
+      world.say('Tanks dry — glide for the strip!');
+    }
+  }
 
   function frame(now) {
     requestAnimationFrame(frame);
-    let delta = (now - last) / 1000;
+    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
-    if (delta > 0.25) delta = 0.25;
-    accumulator += delta;
-    timeSec += delta;
-
-    const controls = input.readControls();
-    if (controls.mute) audio.toggleMute();
-    if (controls.anyKey) audio.ensureStarted();
-
-    if (screen === 'title') {
-      if (controls.confirm) startMission(missionIndex);
-    } else if (screen === 'flying') {
-      if (controls.pause) screen = 'paused';
-      else if (controls.back) screen = 'title';
-      else {
-        while (accumulator >= STEP) {
-          accumulator -= STEP;
-          const events = stepFlight(flight, controls, STEP, world.mission.wind);
-          if (controls.drop && tryDropCargo(world, flight)) audio.dropThunk();
-          const outcome = stepWorld(world, flight, events, STEP);
-          if (outcome.ringFlown) audio.ringChime();
-          if (events.bounced) audio.roughThud();
-          if (outcome.finished) { endMission(); break; }
-        }
-        audio.setEngine(flight.throttle, flight.speed);
+    if (screen === 'play') {
+      while (accumulator >= STEP && screen === 'play') {
+        stepOnce();
+        accumulator -= STEP;
       }
-    } else if (screen === 'paused') {
-      if (controls.pause || controls.confirm) screen = 'flying';
-      else if (controls.back) screen = 'title';
-      audio.setEngine(0, 0);
-    } else if (screen === 'ended') {
-      if (controls.confirm) startMission(world.state === 'complete' ? (missionIndex + 1) % 3 : missionIndex);
-      else if (controls.back) screen = 'title';
-      audio.setEngine(0, 0);
+    } else {
+      handleActions();
+      accumulator = 0;
     }
-
-    drawScene(ctx, view, flight, world, scenery, timeSec);
-    if (screen !== 'title') drawHud(ctx, view, flight, world);
-    if (screen === 'title') drawTitlePanel(ctx, view, best);
-    else if (screen === 'paused') drawPausePanel(ctx, view);
-    else if (screen === 'ended') drawEndPanel(ctx, view, world, flight, best);
+    renderFrame(STEP);
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && screen === 'play') setScreen('paused');
+  });
   requestAnimationFrame(frame);
 }

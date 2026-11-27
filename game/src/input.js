@@ -1,74 +1,85 @@
-// input.js — keyboard and mouse, translated into one flight-control object per tick.
-// Held keys steer; one-shot keys (drop, pause, confirm) are latched until read.
-// The mouse steers by its offset from screen centre and its wheel works the throttle.
+// Keyboard and mouse flight controls. Held keys give pitch/roll/throttle axes;
+// one-shot presses (confirm, pause, drop, camera, mute) queue as bit flags and are
+// taken once by the loop. The mouse steers by offset from screen centre and the
+// wheel trims the throttle, so the game plays with keyboard, mouse, or both.
 
-export function createInput(canvas) {
+export const ACTION_CONFIRM = 1;
+export const ACTION_PAUSE = 2;
+export const ACTION_DROP = 4;
+export const ACTION_CAMERA = 8;
+export const ACTION_MUTE = 16;
+export const ACTION_TITLE = 32;
+
+const PITCH_UP = new Set(['KeyW', 'ArrowUp']);
+const PITCH_DOWN = new Set(['KeyS', 'ArrowDown']);
+const ROLL_LEFT = new Set(['KeyA', 'ArrowLeft']);
+const ROLL_RIGHT = new Set(['KeyD', 'ArrowRight']);
+const THR_UP = new Set(['ShiftLeft', 'ShiftRight', 'KeyR']);
+const THR_DOWN = new Set(['ControlLeft', 'ControlRight', 'KeyF']);
+
+export function createInput() {
   const held = new Set();
-  const latched = new Set();
-  const mouse = { active: false, x: 0, y: 0, wheel: 0, clicked: false };
+  let actions = 0;
+  let mouseX = 0;
+  let mouseY = 0;
+  let mouseActive = false;
+  let wheelThrottle = 0;
 
   window.addEventListener('keydown', (event) => {
-    const code = event.code;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) event.preventDefault();
-    if (!event.repeat) latched.add(code);
-    held.add(code);
+    if (PITCH_UP.has(event.code) || PITCH_DOWN.has(event.code)
+      || ROLL_LEFT.has(event.code) || ROLL_RIGHT.has(event.code)
+      || THR_UP.has(event.code) || THR_DOWN.has(event.code)) {
+      held.add(event.code);
+      event.preventDefault();
+      return;
+    }
+    if (event.repeat) return;
+    if (event.code === 'Space') { actions |= ACTION_DROP | ACTION_CONFIRM; event.preventDefault(); }
+    else if (event.code === 'Enter') actions |= ACTION_CONFIRM;
+    else if (event.code === 'KeyP') actions |= ACTION_PAUSE;
+    else if (event.code === 'KeyC') actions |= ACTION_CAMERA;
+    else if (event.code === 'KeyM') actions |= ACTION_MUTE;
+    else if (event.code === 'Escape') actions |= ACTION_TITLE;
   });
   window.addEventListener('keyup', (event) => held.delete(event.code));
   window.addEventListener('blur', () => held.clear());
-
-  canvas.addEventListener('mousemove', (event) => {
-    const rect = canvas.getBoundingClientRect();
-    mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    mouse.y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-    mouse.active = true;
+  window.addEventListener('mousemove', (event) => {
+    mouseX = (event.clientX / window.innerWidth) * 2 - 1;
+    mouseY = (event.clientY / window.innerHeight) * 2 - 1;
+    mouseActive = true;
   });
-  canvas.addEventListener('mouseleave', () => { mouse.active = false; });
-  canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    mouse.wheel += event.deltaY < 0 ? 0.12 : -0.12;
-  }, { passive: false });
-  canvas.addEventListener('mousedown', () => { mouse.clicked = true; latched.add('MouseClick'); });
+  window.addEventListener('wheel', (event) => {
+    wheelThrottle += event.deltaY < 0 ? 0.08 : -0.08;
+  }, { passive: true });
+  window.addEventListener('pointerdown', () => { actions |= ACTION_CONFIRM; });
 
-  // Read the controls for one tick. Consumes latches and wheel movement.
-  function readControls() {
-    let pitch = 0;
-    let roll = 0;
-    let throttleDelta = 0;
-    if (held.has('ArrowUp') || held.has('KeyW')) pitch += 1;
-    if (held.has('ArrowDown') || held.has('KeyS')) pitch -= 1;
-    if (held.has('ArrowLeft') || held.has('KeyA')) roll -= 1;
-    if (held.has('ArrowRight') || held.has('KeyD')) roll += 1;
-    if (held.has('ShiftLeft') || held.has('ShiftRight') || held.has('KeyR')) throttleDelta += 1;
-    if (held.has('ControlLeft') || held.has('ControlRight') || held.has('KeyF')) throttleDelta -= 1;
-
-    if (mouse.active) {
-      // Mouse up = climb, mouse down = descend; gentle dead zone around centre.
-      const dead = 0.08;
-      if (Math.abs(mouse.x) > dead) roll += clampUnit(mouse.x * 1.4);
-      if (Math.abs(mouse.y) > dead) pitch += clampUnit(-mouse.y * 1.4);
-    }
-    throttleDelta += mouse.wheel * 8;
-    mouse.wheel = 0;
-
-    const controls = {
-      pitch: clampUnit(pitch),
-      roll: clampUnit(roll),
-      throttleDelta,
-      drop: latched.has('Space'),
-      confirm: latched.has('Enter') || latched.has('Space') || latched.has('MouseClick'),
-      pause: latched.has('KeyP'),
-      mute: latched.has('KeyM'),
-      back: latched.has('Escape'),
-      anyKey: latched.size > 0,
-    };
-    latched.clear();
-    mouse.clicked = false;
-    return controls;
+  function axis(upSet, downSet) {
+    let v = 0;
+    for (const c of upSet) if (held.has(c)) v += 1;
+    for (const c of downSet) if (held.has(c)) v -= 1;
+    return Math.max(-1, Math.min(1, v));
   }
 
-  return { readControls };
-}
-
-function clampUnit(v) {
-  return v < -1 ? -1 : v > 1 ? 1 : v;
+  return {
+    /** pitch +1 = nose up, roll +1 = bank right, throttleDelta -1..1 per step. */
+    axes() {
+      let pitch = axis(PITCH_UP, PITCH_DOWN);
+      let roll = axis(ROLL_RIGHT, ROLL_LEFT);
+      if (mouseActive) {
+        if (Math.abs(mouseY) > 0.12) pitch = -mouseY;
+        if (Math.abs(mouseX) > 0.12) roll = mouseX;
+      }
+      let throttleDelta = axis(THR_UP, THR_DOWN);
+      if (wheelThrottle !== 0) {
+        throttleDelta += Math.sign(wheelThrottle);
+        wheelThrottle = 0;
+      }
+      return { pitch, roll, throttleDelta: Math.max(-1, Math.min(1, throttleDelta)) };
+    },
+    takeActions() {
+      const taken = actions;
+      actions = 0;
+      return taken;
+    },
+  };
 }

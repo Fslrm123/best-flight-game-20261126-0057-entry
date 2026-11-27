@@ -1,91 +1,89 @@
-// shots.js — staged scenes for the entry screenshots. Each scene parks the plane at a
-// deterministic spot (seeded world, fixed numbers), flies a short scripted approach so the
-// instruments and scenery read as real flight, then flags window.__shotReady for the camera.
-// Scenes: cover (chase view toward a glowing ring at golden hour), cockpit (panel close-up),
-// landing (final approach to the strip), complete (mission-complete panel over the island).
+// Screenshot staging behind ?shot=cover|cockpit|landing|complete. Each scene puts
+// the plane on a real approach vector with the mission state to match, so the frame
+// is what playing the game looks like — deterministic for a given seed.
 
+import * as THREE from 'three';
 import { RUNWAY } from './config.js';
-import { terrainHeightAt } from './terrain.js';
 
-// Place the flight + world into the named scene. Returns render hints for main.js.
-export function stageShot(name, flight, world) {
-  const hints = { cockpit: false, showEndPanel: false };
-  if (name === 'cover') {
-    // Airborne, lined up on the first ring of the ring-run course, ring dead ahead.
-    const ring = world.rings[0] || { x: 0, y: 320, z: -900 };
-    flight.x = ring.x - Math.sin(ring.heading || 0) * 150;
-    flight.z = ring.z + Math.cos(ring.heading || 0) * 150;
-    flight.y = ring.y - 2;
-    flight.heading = Math.atan2(ring.x - flight.x, -(ring.z - flight.z));
-    flight.pitch = 0.03;
-    flight.roll = -0.14;
-    flight.speed = 52;
-    flight.throttle = 0.62;
-    flight.fuel = 78;
-    flight.hull = 100;
-    flight.airborne = true;
-    world.score = 500;
-    world.ringsFlown = 2;
-    world.message = 'Through! Next ring ahead.';
-    world.messageTimer = 99;
-  } else if (name === 'cockpit') {
-    // Cruise over the coast, panel lit, gentle bank.
-    flight.x = -420;
-    flight.z = -980;
-    flight.y = 380;
-    flight.heading = 0.5;
-    flight.pitch = 0.05;
-    flight.roll = 0.22;
-    flight.speed = 58;
-    flight.throttle = 0.7;
-    flight.fuel = 64;
-    flight.hull = 92;
-    flight.airborne = true;
-    hints.cockpit = true;
-    world.score = 750;
-    world.message = 'Cargo secure. Drop zone beacon ahead.';
-    world.messageTimer = 99;
-  } else if (name === 'landing') {
-    // Short final: strip ahead, gear down, sink gentle.
-    flight.x = RUNWAY.x + 8;
-    flight.z = RUNWAY.z + RUNWAY.length / 2 + 340;
-    flight.y = RUNWAY.elevation + 58;
-    flight.heading = 0;
-    flight.pitch = -0.09;
-    flight.roll = 0.03;
-    flight.speed = 34;
-    flight.throttle = 0.28;
-    flight.fuel = 41;
-    flight.hull = 88;
-    flight.airborne = true;
-    world.score = 2400;
-    world.nextRing = world.rings.length;
-    world.message = 'Course clear — bring her home and land on the strip.';
-    world.messageTimer = 99;
-  } else if (name === 'complete') {
-    // Parked on the strip after a delivery; end panel over the island backdrop.
-    flight.x = RUNWAY.x;
-    flight.z = RUNWAY.z - 60;
-    flight.y = RUNWAY.elevation + 2.2;
-    flight.heading = 0;
-    flight.pitch = 0;
-    flight.roll = 0;
-    flight.speed = 0;
-    flight.throttle = 0;
-    flight.fuel = 37;
-    flight.hull = 84;
-    flight.airborne = false;
-    flight.landed = true;
-    world.state = 'complete';
-    world.score = 3120;
-    world.elapsed = 168;
-    world.failReason = 'Delivered and down safe. The valley mail flies again tomorrow.';
-    hints.showEndPanel = true;
+/**
+ * Stage a scene. api: {flight, world, setScreen, setCameraMode}.
+ * Returns the screen name to show. The caller renders two frames, then sets
+ * window.__shotReady so a screenshot tool knows the frame is final.
+ */
+export function stageShot(name, api) {
+  const { flight, world } = api;
+  const f = flight.state;
+  if (name === 'cockpit') {
+    world.startMission(1);
+    world.state.score = 750;
+    f.pos.set(-260, 380, 420);
+    f.heading = 0.5;
+    f.pitch = 0.02;
+    f.roll = -0.06;
+    f.speed = 209;
+    f.throttle = 0.62;
+    f.fuel = 64;
+    f.hull = 100;
+    api.setCameraMode('cockpit');
+    api.setScreen('play');
+    return 'play';
   }
-  // Keep the plane above local terrain in airborne scenes.
-  if (flight.airborne) {
-    const ground = terrainHeightAt(flight.x, flight.z, flight.seed);
-    if (flight.y < ground + 40) flight.y = ground + 40;
+  if (name === 'landing') {
+    world.startMission(0);
+    world.state.score = 2400;
+    world.state.objectiveIndex = world.state.objectives.length;
+    for (const o of world.state.objectives) o.done = true;
+    f.pos.set(RUNWAY.x, RUNWAY.thresholdY + 72, RUNWAY.z + 310);
+    f.heading = 0;
+    f.pitch = -0.13;
+    f.roll = 0;
+    f.speed = 122;
+    f.throttle = 0.3;
+    f.fuel = 41;
+    f.hull = 96;
+    api.setCameraMode('chase');
+    api.setScreen('play');
+    world.say('Course clear — bring her home and land on the strip.');
+    return 'play';
   }
-  return hints;
+  if (name === 'complete') {
+    world.startMission(0);
+    world.state.score = 3120;
+    world.state.finished = true;
+    f.pos.set(RUNWAY.x, RUNWAY.thresholdY + 2, RUNWAY.z - 240);
+    f.heading = 0;
+    f.pitch = 0;
+    f.roll = 0;
+    f.speed = 0;
+    f.throttle = 0;
+    f.fuel = 37;
+    f.hull = 84;
+    f.airborne = false;
+    api.setCameraMode('chase');
+    api.setScreen('complete');
+    return 'complete';
+  }
+  // cover (default): chase view toward the first gold ring over the island.
+  world.startMission(0);
+  world.state.score = 500;
+  const ring = world.state.objectives[0];
+  if (ring) {
+    const dir = new THREE.Vector3(0.25, 0, -1).normalize();
+    f.pos.copy(ring.pos).addScaledVector(dir, -260);
+    f.pos.y = ring.pos.y + 6;
+    f.heading = Math.atan2(-dir.x, -dir.z);
+  } else {
+    f.pos.set(0, 353, 900);
+    f.heading = 0;
+  }
+  f.pitch = 0.03;
+  f.roll = 0.1;
+  f.speed = 187;
+  f.throttle = 0.58;
+  f.fuel = 78;
+  f.hull = 100;
+  api.setCameraMode('chase');
+  api.setScreen('play');
+  world.say('Through! Next ring ahead.');
+  return 'play';
 }
