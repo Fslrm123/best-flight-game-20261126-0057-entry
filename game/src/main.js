@@ -82,7 +82,7 @@ function setScreen(next) {
   screen = next;
   if (next === 'title') {
     showPanel('ARUNIKA AIR POST', [
-      'Island mail flights over a golden-hour archipelago.',
+      'Tactical courier flights from the carrier deck at golden hour.',
       ...CONTROLS_TEXT,
       'Best score ' + best,
     ], 'Press Enter or click to fly');
@@ -151,11 +151,12 @@ function renderFrame(dt) {
   view.setFovBoost(fovAmt);
   aircraft.cockpit.visible = cameraMode === 'cockpit';
   aircraft.group.visible = true;
-  // In cockpit view hide the airframe (keep prop + panel) so the pilot sees out.
+  // In cockpit view hide the airframe so the pilot sees out through the canopy.
   for (const child of aircraft.group.children) {
     if (child === aircraft.cockpit) continue;
-    child.visible = cameraMode !== 'cockpit' || child.name === 'prop';
+    child.visible = cameraMode !== 'cockpit';
   }
+  terrain.update(dt);
   if (cameraMode === 'cockpit') {
     updateCockpitCamera(view.camera, f.pos, f.heading, f.pitch, f.roll);
   } else {

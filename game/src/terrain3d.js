@@ -1,7 +1,10 @@
 // The island itself: an analytic height field (so physics and the mesh always agree),
-// a vertex-coloured terrain mesh, the sea, and the home runway with markings and lights.
-// Heights come from layered gaussians plus value noise — one main island, a volcano cone
-// in the north-east, a canyon carved through the west, and two small offshore islets.
+// a vertex-coloured terrain mesh, the sea, the home carrier deck with markings and
+// lights, and a damaged coastal city skyline with smoke columns and a red target
+// marker. Heights come from layered gaussians plus value noise — one main island,
+// a volcano cone in the north-east, a canyon carved through the west, and two
+// small offshore islets. The carrier deck sits on the flattened bench where the
+// strip always was, so landing physics are unchanged.
 
 import * as THREE from 'three';
 import { RUNWAY, WORLD } from './config.js';
@@ -35,7 +38,7 @@ function smoothNoise(x, z, scale) {
   return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
 }
 
-/** Terrain height in metres at world (x, z). The runway bench is flattened to thresholdY. */
+/** Terrain height in metres at world (x, z). The deck bench is flattened to thresholdY. */
 export function terrainHeightAt(x, z) {
   let h = -14;
   h += gauss(x, z, -150, -250, 1250, 150);   // main island massif
@@ -52,14 +55,22 @@ export function terrainHeightAt(x, z) {
     const carve = Math.cos((canyonDist / 210) * Math.PI * 0.5);
     h -= carve * carve * 58;
   }
-  // Runway bench: blend to a flat pad so the strip sits level.
+  // Carrier channel: dredge the bench down to open water around the hull so the
+  // ship floats, then keep a flat pad exactly under the deck at thresholdY so
+  // landing physics on the deck are unchanged (the pad covers the landing zone).
   const rx = Math.abs(x - RUNWAY.x);
   const rz = z - (RUNWAY.z - RUNWAY.length / 2);
   const along = Math.abs(rz);
-  if (rx < 150 && along < RUNWAY.length / 2 + 170) {
-    const bx = Math.max(0, 1 - rx / 150);
-    const bz = Math.max(0, 1 - along / (RUNWAY.length / 2 + 170));
-    const blend = Math.min(1, bx * bz * 2.4);
+  if (rx < 190 && along < RUNWAY.length / 2 + 190) {
+    const bx = Math.max(0, 1 - rx / 190);
+    const bz = Math.max(0, 1 - along / (RUNWAY.length / 2 + 190));
+    const blend = Math.min(1, bx * bz * 2.2);
+    h = h * (1 - blend) + (-12) * blend;
+  }
+  if (rx < 42 && along < RUNWAY.length / 2 + 34) {
+    const bx = Math.max(0, 1 - rx / 42);
+    const bz = Math.max(0, 1 - along / (RUNWAY.length / 2 + 34));
+    const blend = Math.min(1, bx * bz * 3);
     h = h * (1 - blend) + RUNWAY.thresholdY * blend;
   }
   return h;
@@ -117,73 +128,287 @@ function buildTerrainMesh() {
   return mesh;
 }
 
+function makeSeaTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1d5f7a';
+  ctx.fillRect(0, 0, 256, 256);
+  // Wave streaks: short pale dashes scattered in rows, scrolled in update().
+  for (let i = 0; i < 340; i++) {
+    const x = hashNoise(i, 11) * 256;
+    const y = hashNoise(i, 23) * 256;
+    const len = 6 + hashNoise(i, 37) * 18;
+    ctx.strokeStyle = `rgba(190,225,245,${0.08 + hashNoise(i, 41) * 0.16})`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y + (hashNoise(i, 53) - 0.5) * 3);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(60, 60);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildSea() {
   const geo = new THREE.PlaneGeometry(WORLD.size * 3, WORLD.size * 3, 1, 1);
   geo.rotateX(-Math.PI / 2);
+  const tex = makeSeaTexture();
   const mat = new THREE.MeshStandardMaterial({
-    color: 0x1d5f7a, roughness: 0.32, metalness: 0.55,
-    transparent: true, opacity: 0.94,
+    map: tex, color: 0xbfd9e8, roughness: 0.32, metalness: 0.55,
+    transparent: true, opacity: 0.96,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = WORLD.seaLevel;
   // The sea never needs to receive the aircraft's shadow — skip that cost.
   mesh.receiveShadow = false;
-  return mesh;
+  return { mesh, tex };
 }
 
-function buildRunway() {
+function makeDeckTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#33383f';
+  ctx.fillRect(0, 0, 256, 1024);
+  // Weathering streaks along the deck.
+  for (let i = 0; i < 120; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${0.04 + hashNoise(i, 61) * 0.08})`;
+    ctx.fillRect(hashNoise(i, 67) * 256, hashNoise(i, 71) * 1024, 3 + hashNoise(i, 73) * 8, 40 + hashNoise(i, 79) * 120);
+  }
+  // Edge lines and centreline dashes.
+  ctx.fillStyle = '#e8ecf0';
+  ctx.fillRect(10, 0, 4, 1024);
+  ctx.fillRect(242, 0, 4, 1024);
+  for (let i = 0; i < 16; i++) ctx.fillRect(124, 30 + i * 62, 8, 34);
+  // Threshold bars at both ends.
+  for (const y of [18, 966]) {
+    for (let i = -2; i <= 2; i++) ctx.fillRect(128 + i * 30 - 6, y, 12, 40);
+  }
+  // Big deck number near the stern (south end, bottom of the texture).
+  ctx.fillStyle = '#f2c94c';
+  ctx.font = 'bold 120px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('07', 128, 900);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function buildCarrier() {
   const group = new THREE.Group();
-  const y = RUNWAY.thresholdY + 0.4;
+  const deckY = RUNWAY.thresholdY + 0.45;
   const cz = RUNWAY.z - RUNWAY.length / 2;
-  const asphalt = new THREE.Mesh(
-    new THREE.PlaneGeometry(RUNWAY.width, RUNWAY.length),
-    new THREE.MeshStandardMaterial({ color: 0x2e3238, roughness: 0.9 }),
+  const deckW = 58;
+  const deckL = RUNWAY.length + 44;
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x4a5158, roughness: 0.75, metalness: 0.3 });
+  // Hull below the deck, reaching under the waterline.
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(deckW - 6, 17, deckL - 30), hullMat);
+  hull.position.set(RUNWAY.x, deckY - 9.2, cz);
+  hull.castShadow = true;
+  group.add(hull);
+  // Bow wedge at the north end.
+  const bow = new THREE.Mesh(new THREE.BoxGeometry(deckW - 6, 17, 46), hullMat);
+  bow.position.set(RUNWAY.x, deckY - 9.2, cz - deckL / 2 + 8);
+  bow.rotation.y = Math.PI / 4;
+  bow.scale.set(0.72, 1, 0.72);
+  group.add(bow);
+  // Flight deck with painted markings.
+  const deck = new THREE.Mesh(
+    new THREE.PlaneGeometry(deckW, deckL),
+    new THREE.MeshStandardMaterial({ map: makeDeckTexture(), roughness: 0.85, metalness: 0.1 }),
   );
-  asphalt.rotation.x = -Math.PI / 2;
-  asphalt.position.set(RUNWAY.x, y, cz);
-  asphalt.receiveShadow = true;
-  group.add(asphalt);
-  // Centreline dashes and threshold bars in bright paint.
-  const paint = new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.6 });
-  for (let i = 0; i < 12; i++) {
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 18), paint);
-    dash.rotation.x = -Math.PI / 2;
-    dash.position.set(RUNWAY.x, y + 0.08, RUNWAY.z - 40 - i * 40);
-    group.add(dash);
-  }
-  for (const endZ of [RUNWAY.z - 14, RUNWAY.z - RUNWAY.length + 14]) {
-    for (let i = -2; i <= 2; i++) {
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 12), paint);
-      bar.rotation.x = -Math.PI / 2;
-      bar.position.set(RUNWAY.x + i * 5.4, y + 0.08, endZ);
-      group.add(bar);
-    }
-  }
-  // Edge lights: warm spheres down both sides, plus a PAPI-style pair at the threshold.
+  deck.rotation.x = -Math.PI / 2;
+  deck.rotation.z = Math.PI; // number reads upright on a northbound approach
+  deck.position.set(RUNWAY.x, deckY, cz);
+  deck.receiveShadow = true;
+  group.add(deck);
+  // Deck edge rim.
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(deckW + 1.5, 1.1, deckL + 1.5), hullMat);
+  rim.position.set(RUNWAY.x, deckY - 0.6, cz);
+  group.add(rim);
+  // Island tower on the starboard (east) side with a lit bridge strip.
+  const island = new THREE.Group();
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(8, 19, 24), hullMat);
+  tower.position.y = 9.5;
+  tower.castShadow = true;
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(9.5, 4, 15), hullMat);
+  bridge.position.y = 20.5;
+  const bridgeGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(9.7, 1.4, 15.2),
+    new THREE.MeshStandardMaterial({ color: 0x9fe8ff, emissive: 0x59c8e8, emissiveIntensity: 1.6 }),
+  );
+  bridgeGlass.position.y = 20.8;
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 9, 6), hullMat);
+  mast.position.y = 26.5;
+  island.add(tower, bridge, bridgeGlass, mast);
+  island.position.set(RUNWAY.x + deckW / 2 - 6, deckY, RUNWAY.z - 180);
+  group.add(island);
+  // Edge lights down both sides, plus a PAPI-style pair at the threshold.
   const lightGeo = new THREE.SphereGeometry(0.55, 8, 6);
   const edgeMat = new THREE.MeshStandardMaterial({ color: 0xffd98a, emissive: 0xffb845, emissiveIntensity: 2.4 });
-  for (let i = 0; i <= 10; i++) {
-    const z = RUNWAY.z - i * (RUNWAY.length / 10);
+  for (let i = 0; i <= 12; i++) {
+    const z = RUNWAY.z + 18 - i * ((RUNWAY.length + 36) / 12);
     for (const side of [-1, 1]) {
       const lamp = new THREE.Mesh(lightGeo, edgeMat);
-      lamp.position.set(RUNWAY.x + side * (RUNWAY.width / 2 + 2.5), y + 0.6, z);
+      lamp.position.set(RUNWAY.x + side * (deckW / 2 - 1.2), deckY + 0.5, z);
       group.add(lamp);
     }
   }
   const papiMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 2 });
   for (let i = 0; i < 4; i++) {
     const lamp = new THREE.Mesh(lightGeo, papiMat);
-    lamp.position.set(RUNWAY.x - RUNWAY.width / 2 - 6 - i * 2, y + 0.8, RUNWAY.z - 30);
+    lamp.position.set(RUNWAY.x - deckW / 2 - 5 - i * 2, deckY + 0.7, RUNWAY.z - 30);
     group.add(lamp);
   }
   return group;
 }
 
-/** Build terrain, sea and runway as one group. heightAt is shared with the flight model. */
+function makeTowerTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#23262b';
+  ctx.fillRect(0, 0, 128, 256);
+  // Sparse lit windows on a dark facade; the same canvas doubles as emissive map.
+  for (let row = 0; row < 22; row++) {
+    for (let col = 0; col < 7; col++) {
+      const lit = hashNoise(row * 7 + col, 97);
+      if (lit < 0.24) {
+        ctx.fillStyle = lit < 0.12 ? '#ffd98a' : '#bfe3ff';
+        ctx.fillRect(8 + col * 17, 8 + row * 11, 9, 6);
+      } else if (lit < 0.4) {
+        ctx.fillStyle = '#31363d';
+        ctx.fillRect(8 + col * 17, 8 + row * 11, 9, 6);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSmokeTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const blobs = [[64, 70, 42], [44, 78, 30], [86, 76, 32], [64, 52, 30]];
+  for (const [x, y, r] of blobs) {
+    const g = ctx.createRadialGradient(x, y, 3, x, y, r);
+    g.addColorStop(0, 'rgba(38,38,42,0.85)');
+    g.addColorStop(0.6, 'rgba(38,38,42,0.45)');
+    g.addColorStop(1, 'rgba(38,38,42,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Damaged coastal skyline north of the carrier, with smoke columns + target marker. */
+function buildCity() {
+  const group = new THREE.Group();
+  const tex = makeTowerTexture();
+  const towerMat = new THREE.MeshStandardMaterial({
+    map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5,
+    color: 0x9aa0a8, roughness: 0.9, metalness: 0.05,
+  });
+  const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.95 });
+  const smokeSpots = [];
+  let tallest = null;
+  const COUNT = 46;
+  for (let i = 0; i < COUNT; i++) {
+    const x = -880 + hashNoise(i, 101) * 1760;
+    const z = -740 + hashNoise(i, 103) * 500;
+    const w = 34 + hashNoise(i, 107) * 38;
+    const d = 34 + hashNoise(i, 109) * 38;
+    const h = 65 + hashNoise(i, 113) * 165;
+    const baseY = terrainHeightAt(x, z);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), towerMat);
+    tower.position.set(x, baseY + h / 2 - 5, z);
+    tower.rotation.y = hashNoise(i, 127) * 0.7;
+    if (hashNoise(i, 131) < 0.3) tower.rotation.z = (hashNoise(i, 137) - 0.5) * 0.07; // battle lean
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    group.add(tower);
+    // Broken crown: a smaller offset block on some towers.
+    if (hashNoise(i, 139) < 0.42) {
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(w * 0.55, h * 0.22, d * 0.55), rubbleMat);
+      crown.position.set(x + (hashNoise(i, 149) - 0.5) * w * 0.4, baseY + h + h * 0.08 - 5, z);
+      crown.rotation.y = hashNoise(i, 151) * 0.9;
+      crown.rotation.z = (hashNoise(i, 157) - 0.5) * 0.16;
+      group.add(crown);
+    }
+    if (i % 7 === 3) smokeSpots.push({ x, y: baseY + h - 6, z });
+    if (!tallest || h > tallest.h) tallest = { x, y: baseY + h, z, h };
+  }
+  // Smoke columns: recycled sprites rising from a few rooftops, one shared material.
+  const smokeTex = makeSmokeTexture();
+  const smokeMat = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0.55, depthWrite: false });
+  const puffs = [];
+  for (const spot of smokeSpots) {
+    for (let k = 0; k < 6; k++) {
+      const s = new THREE.Sprite(smokeMat);
+      const scale = 55 + k * 16;
+      s.scale.set(scale, scale * 0.8, 1);
+      s.position.set(spot.x, spot.y + k * 26, spot.z);
+      group.add(s);
+      puffs.push({ sprite: s, baseX: spot.x, baseY: spot.y, baseZ: spot.z, phase: k / 6 });
+    }
+  }
+  // Red target marker ring over the tallest tower (decorative hologram).
+  const marker = new THREE.Group();
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff2222, emissiveIntensity: 2.6, roughness: 0.4 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(48, 2.4, 8, 40), ringMat);
+  marker.add(ring);
+  for (const [dx, dy, rot] of [[0, 62, 0], [0, -62, 0], [62, 0, Math.PI / 2], [-62, 0, Math.PI / 2]]) {
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(3, 22, 3), ringMat);
+    tick.position.set(dx, dy, 0);
+    tick.rotation.z = rot;
+    marker.add(tick);
+  }
+  marker.position.set(tallest.x, tallest.y + 55, tallest.z);
+  group.add(marker);
+  return { group, puffs, marker, ringMat };
+}
+
+/** Build terrain, sea, carrier and city. heightAt is shared with the flight model. */
 export function buildTerrain() {
   const group = new THREE.Group();
   group.add(buildTerrainMesh());
-  group.add(buildSea());
-  group.add(buildRunway());
-  return { group, heightAt: terrainHeightAt };
+  const sea = buildSea();
+  group.add(sea.mesh);
+  group.add(buildCarrier());
+  const city = buildCity();
+  group.add(city.group);
+
+  let elapsed = 0;
+  /** Cheap ambient animation: sea scroll, smoke rise, marker spin/pulse. No allocation. */
+  function update(dt) {
+    elapsed += dt;
+    sea.tex.offset.x = (elapsed * 0.006) % 1;
+    sea.tex.offset.y = (elapsed * 0.004) % 1;
+    for (const p of city.puffs) {
+      const t = (elapsed * 0.055 + p.phase) % 1;
+      p.sprite.position.y = p.baseY + t * 150;
+      p.sprite.position.x = p.baseX + t * 34;
+      const s = 55 + t * 95;
+      p.sprite.scale.set(s, s * 0.8, 1);
+    }
+    city.marker.rotation.y += dt * 0.45;
+    city.ringMat.emissiveIntensity = 2.2 + Math.sin(elapsed * 2.4) * 0.7;
+  }
+  return { group, heightAt: terrainHeightAt, update };
 }

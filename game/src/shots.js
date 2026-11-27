@@ -14,10 +14,11 @@ export function stageShot(name, api) {
   const { flight, world } = api;
   const f = flight.state;
   if (name === 'cockpit') {
+    // First-person through the canopy frame and HUD glass toward the skyline.
     world.startMission(1);
     world.state.score = 750;
-    f.pos.set(-260, 380, 420);
-    f.heading = 0.5;
+    f.pos.set(-120, 230, 520);
+    f.heading = 0.18;
     f.pitch = 0.02;
     f.roll = -0.06;
     f.speed = 209;
@@ -29,19 +30,12 @@ export function stageShot(name, api) {
     return 'play';
   }
   if (name === 'boost') {
-    // Afterburner lit on the run to the first ring: plume, contrails, boost bar.
+    // Afterburner lit low over the sea on the run in to the carrier deck:
+    // twin plumes, contrails, boost bar.
     world.startMission(0);
     world.state.score = 900;
-    const ring = world.state.objectives[0];
-    if (ring) {
-      const dir = new THREE.Vector3(0.25, 0, -1).normalize();
-      f.pos.copy(ring.pos).addScaledVector(dir, -240);
-      f.pos.y = ring.pos.y + 4;
-      f.heading = Math.atan2(-dir.x, -dir.z);
-    } else {
-      f.pos.set(0, 353, 900);
-      f.heading = 0;
-    }
+    f.pos.set(0, 40, 830);
+    f.heading = 0;
     f.pitch = 0.02;
     f.roll = 0.06;
     f.speed = 372;
@@ -52,7 +46,7 @@ export function stageShot(name, api) {
     f.boosting = true;
     api.setCameraMode('chase');
     api.setScreen('play');
-    world.say('Afterburner lit — next ring ahead!');
+    world.say('Afterburner lit — carrier deck ahead!');
     return 'play';
   }
   if (name === 'landing') {
@@ -90,27 +84,19 @@ export function stageShot(name, api) {
     api.setScreen('complete');
     return 'complete';
   }
-  // cover (default): chase view toward the first gold ring over the island.
+  // cover (default): chase view low over the carrier deck, damaged city beyond.
   world.startMission(0);
   world.state.score = 500;
-  const ring = world.state.objectives[0];
-  if (ring) {
-    const dir = new THREE.Vector3(0.25, 0, -1).normalize();
-    f.pos.copy(ring.pos).addScaledVector(dir, -260);
-    f.pos.y = ring.pos.y + 6;
-    f.heading = Math.atan2(-dir.x, -dir.z);
-  } else {
-    f.pos.set(0, 353, 900);
-    f.heading = 0;
-  }
+  f.pos.set(26, 52, 720);
+  f.heading = 0.06;
   f.pitch = 0.03;
-  f.roll = 0.1;
-  f.speed = 187;
-  f.throttle = 0.58;
+  f.roll = 0.08;
+  f.speed = 215;
+  f.throttle = 0.6;
   f.fuel = 78;
   f.hull = 100;
   api.setCameraMode('chase');
   api.setScreen('play');
-  world.say('Through! Next ring ahead.');
+  world.say('Carrier in sight — city beyond the deck.');
   return 'play';
 }

@@ -22,7 +22,7 @@ export const RUNWAY = {
   z: 620,              // south end of the strip; the strip runs north (-Z)
   heading: 0,          // 0 = north on the HUD compass
   length: 520,
-  width: 30,
+  width: 52,           // carrier deck landing width (deck visual is a little wider)
   thresholdY: 14,      // terrain is flattened to this height under the strip
 };
 

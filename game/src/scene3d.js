@@ -37,9 +37,9 @@ function buildSkyDome() {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      top: { value: new THREE.Color(0x2f6fb4) },
-      mid: { value: new THREE.Color(0x9fc7e8) },
-      horizon: { value: new THREE.Color(0xf6c98a) },
+      top: { value: new THREE.Color(0x2a3f5c) },
+      mid: { value: new THREE.Color(0x8fb0cf) },
+      horizon: { value: new THREE.Color(0xf2a65e) },
       sunDir: { value: new THREE.Vector3(0, 1, 0) },
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -53,6 +53,10 @@ function buildSkyDome() {
       '  col += vec3(1.0, 0.82, 0.55) * sun * 1.6;',
       '  float glow = pow(max(dot(normalize(vDir), normalize(sunDir)), 0.0), 6.0);',
       '  col += vec3(1.0, 0.66, 0.34) * glow * 0.22;',
+      '  vec2 flatDir = normalize(vDir.xz + vec2(0.0001));',
+      '  vec2 flatSun = normalize(sunDir.xz + vec2(0.0001));',
+      '  float storm = smoothstep(0.25, -0.7, dot(flatDir, flatSun)) * smoothstep(0.55, 0.04, h);',
+      '  col = mix(col, vec3(0.15, 0.16, 0.19), storm * 0.5);',
       '  gl_FragColor = vec4(col, 1.0);',
       '}',
     ].join('\n'),
@@ -106,7 +110,7 @@ export function createScene(canvas, random) {
   const cloudTex = makeCloudTexture();
   const clouds = new THREE.Group();
   // One shared material for every cloud: fewer programs/state changes, same look.
-  const cloudMat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.78, depthWrite: false });
+  const cloudMat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.78, depthWrite: false, color: 0xcfc8c2 });
   for (let i = 0; i < WORLD.cloudCount; i++) {
     const sprite = new THREE.Sprite(cloudMat);
     const s = range(random, 260, 620);

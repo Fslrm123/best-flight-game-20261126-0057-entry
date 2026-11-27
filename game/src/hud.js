@@ -21,7 +21,6 @@ export function createHud() {
   const boostTop = el('bar-boost-top');
   const horizon = el('horizon').getContext('2d');
   const minimap = el('minimap').getContext('2d');
-  const tape = el('hud-tape');
   const cache = { alt: -1, spd: -1, hdg: -1, score: '', mission: '', msg: '', fuel: -1, hull: -1, thr: -1, boost: -1, boosting: null, pitch: 99, roll: 99 };
   let frameCount = 0;
 
@@ -94,16 +93,6 @@ export function createHud() {
     minimap.restore();
   }
 
-  function drawTape(headingDeg) {
-    const parts = [];
-    for (let d = -30; d <= 30; d += 10) {
-      const v = ((headingDeg + d) % 360 + 360) % 360;
-      const label = v === 0 ? 'N' : String(Math.round(v / 10)).padStart(2, '0');
-      parts.push(d === 0 ? '[' + label + ']' : label);
-    }
-    tape.textContent = parts.join('  ');
-  }
-
   /** flight: flight state; world: world state; target: next objective Vector3 or runway. */
   function update(flight, world, target) {
     const altV = Math.round(flight.pos.y);
@@ -114,7 +103,6 @@ export function createHud() {
     if (hdgV !== cache.hdg) {
       cache.hdg = hdgV;
       hdg.textContent = String(hdgV).padStart(3, '0') + '°';
-      drawTape(hdgV);
     }
     const scoreText = 'SCORE ' + world.score + '   TIME ' + Math.max(0, Math.ceil(world.timeLeft)) + 's';
     if (scoreText !== cache.score) { cache.score = scoreText; scoreLine.textContent = scoreText; }
